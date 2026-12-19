@@ -110,6 +110,24 @@ function addMessage(text, type) {
 }
 
 
+function renderMarkdown(element, text) {
+
+    if (window.marked && window.DOMPurify) {
+
+        const html = window.marked.parse(text, {
+            breaks: true,
+            gfm: true
+        });
+
+        element.innerHTML =
+            window.DOMPurify.sanitize(html);
+
+    } else {
+        // Safe fallback if libraries fail to load
+        element.textContent = text;
+    }
+}
+
 // ============================================
 // SEND MESSAGE TO GEMINI
 // ============================================
@@ -178,7 +196,7 @@ async function sendMessage(text) {
             );
         }
 
-        answer.content.textContent = data.reply;
+      renderMarkdown(answer.content, data.reply);
 
     } catch (error) {
 
