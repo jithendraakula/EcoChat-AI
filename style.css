@@ -313,6 +313,141 @@ textarea {
     font-size: 12px;
 }
 
+/* =================================
+   ECOCHAT AI - MARKDOWN FORMATTING
+================================= */
+
+.message-assistant .message-content {
+    white-space: normal;
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+}
+
+/* Bold */
+.message-content strong {
+    font-weight: 750;
+    color: #202b42;
+}
+
+/* Italic */
+.message-content em {
+    font-style: italic;
+}
+
+/* Headings */
+.message-content h1,
+.message-content h2,
+.message-content h3,
+.message-content h4 {
+    font-weight: 700;
+    line-height: 1.4;
+    margin: 18px 0 10px;
+}
+
+.message-content h1 {
+    font-size: 23px;
+}
+
+.message-content h2 {
+    font-size: 20px;
+}
+
+.message-content h3 {
+    font-size: 17px;
+}
+
+/* Paragraphs */
+.message-content p {
+    margin-bottom: 12px;
+}
+
+.message-content p:last-child {
+    margin-bottom: 0;
+}
+
+/* Bullet and numbered lists */
+.message-content ul,
+.message-content ol {
+    padding-left: 25px;
+    margin: 10px 0 15px;
+}
+
+.message-content li {
+    padding-left: 4px;
+    margin-bottom: 7px;
+}
+
+/* Inline code */
+.message-content code {
+    background: #edf0f6;
+    color: #b04472;
+    padding: 3px 6px;
+    border-radius: 5px;
+    font-family: Consolas, monospace;
+    font-size: 13px;
+}
+
+/* Code blocks */
+.message-content pre {
+    background: #171c2b;
+    color: #e7eaf1;
+    padding: 15px;
+    border-radius: 10px;
+    margin: 12px 0;
+    overflow-x: auto;
+}
+
+.message-content pre code {
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    font-size: 13px;
+    white-space: pre;
+}
+
+/* Blockquotes */
+.message-content blockquote {
+    border-left: 4px solid #496de5;
+    padding: 8px 14px;
+    margin: 12px 0;
+    background: #f4f6fc;
+    color: #555;
+}
+
+/* Links */
+.message-content a {
+    color: #4169e1;
+    text-decoration: underline;
+}
+
+/* Horizontal line */
+.message-content hr {
+    border: 0;
+    border-top: 1px solid #ddd;
+    margin: 15px 0;
+}
+
+/* Tables */
+.message-content table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0;
+    display: block;
+    overflow-x: auto;
+}
+
+.message-content th,
+.message-content td {
+    padding: 9px;
+    border: 1px solid #ddd;
+    text-align: left;
+}
+
+.message-content th {
+    background: #edf0f8;
+    font-weight: bold;
+}
+
 /* Mobile */
 @media (max-width: 600px) {
 
