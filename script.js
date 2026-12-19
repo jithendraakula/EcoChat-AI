@@ -1,6 +1,6 @@
 
 // ============================================
-// ECOCHAT AI - FAST STREAMING CHATBOT
+// ECOCHAT AI - JSON RESPONSE VERSION
 // ============================================
 
 const WORKER_URL =
@@ -17,7 +17,7 @@ let isLoading = false;
 
 
 // ============================================
-// SEND BUTTON STATE
+// SEND BUTTON
 // ============================================
 
 function updateSendButton() {
@@ -78,150 +78,31 @@ function addMessage(text, type) {
 
 
 // ============================================
-// PROCESS GEMINI STREAM EVENTS
-// ============================================
-
-function processStreamLine(line, onText) {
-    line = line.replace(/\r$/, "");
-
-    if (!line.startsWith("data:")) {
-        return;
-    }
-
-    const payload = line.slice(5).trim();
-
-    if (!payload || payload === "[DONE]") {
-        return;
-    }
-
-    let data;
-
-    try {
-        data = JSON.parse(payload);
-    } catch {
-        throw new Error("Invalid data received from Gemini.");
-    }
-
-    if (data.error) {
-        throw new Error(
-            data.error.message || "Gemini generation failed."
-        );
-    }
-
-    const parts =
-        data.candidates?.[0]?.content?.parts || [];
-
-    const text = parts
-        .filter(part =>
-            typeof part.text === "string" &&
-            part.thought !== true
-        )
-        .map(part => part.text)
-        .join("");
-
-    if (text) {
-        onText(text);
-    }
-}
-
-
-// ============================================
-// READ STREAM FROM WORKER
-// ============================================
-
-async function readGeminiStream(response, onText) {
-    if (!response.body) {
-        throw new Error("Response stream is unavailable.");
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-
-    let buffer = "";
-    let receivedText = false;
-
-    try {
-        while (true) {
-            const { done, value } = await reader.read();
-
-            if (done) {
-                break;
-            }
-
-            buffer += decoder.decode(value, {
-                stream: true
-            });
-
-            const lines = buffer.split("\n");
-
-            // Retain an incomplete line for the next chunk
-            buffer = lines.pop() || "";
-
-            for (const line of lines) {
-                let gotText = false;
-
-                processStreamLine(line, text => {
-                    receivedText = true;
-                    gotText = true;
-                    onText(text);
-                });
-
-            }
-        }
-
-        // Process remaining decoded text
-        buffer += decoder.decode();
-
-        if (buffer.trim()) {
-            processStreamLine(buffer, text => {
-                receivedText = true;
-                onText(text);
-            });
-        }
-
-    } finally {
-        reader.releaseLock();
-    }
-
-    if (!receivedText) {
-        throw new Error(
-            "Gemini finished without returning any text."
-        );
-    }
-}
-
-
-// ============================================
-// SEND QUESTION TO GEMINI
+// SEND MESSAGE TO CLOUDFLARE WORKER
 // ============================================
 
 async function sendMessage(text) {
-    if (!text || isLoading) {
-        return;
-    }
+    if (!text || isLoading) return;
 
     isLoading = true;
     messageInput.disabled = true;
-
     updateSendButton();
 
     addMessage(text, "user");
 
     const answer = addMessage(
-        "Connecting to Gemini...",
+        "Thinking...",
         "assistant"
     );
 
-    let hasReceivedText = false;
-
     const controller = new AbortController();
 
-    // Prevent an indefinitely stuck request
     const timeout = setTimeout(() => {
         controller.abort();
-    }, 90000);
+    }, 60000);
 
     try {
+
         const response = await fetch(WORKER_URL, {
             method: "POST",
 
@@ -236,60 +117,50 @@ async function sendMessage(text) {
             signal: controller.signal
         });
 
-        // Read errors returned by the Worker
-        if (!response.ok) {
-            const errorText = await response.text();
+        // Read normal JSON response
+        const rawResponse = await response.text();
 
-            let errorMessage = errorText;
+        let data;
 
-            try {
-                const errorData = JSON.parse(errorText);
-                errorMessage =
-                    errorData.error || errorText;
-            } catch {}
-
-            throw new Error(errorMessage);
-        }
-
-        const contentType =
-            response.headers.get("Content-Type") || "";
-
-        if (!contentType.includes("text/event-stream")) {
+        try {
+            data = JSON.parse(rawResponse);
+        } catch {
             throw new Error(
-                "Worker did not return a streaming response."
+                "Worker returned an invalid response. Check Cloudflare deployment."
             );
         }
 
-        // Receive and display text as it arrives
-        await readGeminiStream(response, chunk => {
-            if (!hasReceivedText) {
-                answer.content.textContent = "";
-                hasReceivedText = true;
-            }
-
-            answer.content.textContent += chunk;
-
-            chatMessages.scrollTop =
-                chatMessages.scrollHeight;
-        });
-
-    } catch (error) {
-        console.error("EcoChat error:", error);
-
-        let message;
-
-        if (error.name === "AbortError") {
-            message = "Request timed out. Please try again.";
-        } else {
-            message = error.message;
+        if (!response.ok) {
+            throw new Error(
+                data.error || "Gemini API request failed."
+            );
         }
 
-        answer.content.textContent =
-            "Sorry! " + message;
+        if (!data.reply) {
+            throw new Error(
+                data.error || "Gemini returned an empty response."
+            );
+        }
+
+        // Display Gemini answer
+        answer.content.textContent = data.reply;
+
+    } catch (error) {
+
+        console.error("EcoChat error:", error);
+
+        if (error.name === "AbortError") {
+            answer.content.textContent =
+                "Request timed out. Please try again.";
+        } else {
+            answer.content.textContent =
+                "Sorry! " + error.message;
+        }
 
         answer.container.classList.add("message-error");
 
     } finally {
+
         clearTimeout(timeout);
 
         isLoading = false;
@@ -308,15 +179,11 @@ async function sendMessage(text) {
 chatForm.addEventListener("submit", event => {
     event.preventDefault();
 
-    if (isLoading) {
-        return;
-    }
+    if (isLoading) return;
 
     const text = messageInput.value.trim();
 
-    if (!text) {
-        return;
-    }
+    if (!text) return;
 
     messageInput.value = "";
     messageInput.style.height = "auto";
@@ -332,9 +199,7 @@ chatForm.addEventListener("submit", event => {
 // ============================================
 
 clearChatBtn.addEventListener("click", () => {
-    if (isLoading) {
-        return;
-    }
+    if (isLoading) return;
 
     chatMessages.innerHTML = "";
 
@@ -349,14 +214,13 @@ clearChatBtn.addEventListener("click", () => {
 
 
 // ============================================
-// SUGGESTED PROMPTS
+// SUGGESTED QUESTIONS
 // ============================================
 
 document.querySelectorAll(".suggestion").forEach(button => {
+
     button.addEventListener("click", () => {
-        if (isLoading) {
-            return;
-        }
+        if (isLoading) return;
 
         messageInput.value = button.dataset.prompt;
 
@@ -364,13 +228,14 @@ document.querySelectorAll(".suggestion").forEach(button => {
 
         chatForm.requestSubmit();
     });
+
 });
 
 
 // ============================================
-// INITIALIZE
+// INITIALIZATION
 // ============================================
 
 updateSendButton();
 
-console.log("EcoChat AI streaming chatbot ready.");
+console.log("EcoChat AI initialized successfully.");
