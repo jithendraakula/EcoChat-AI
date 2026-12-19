@@ -88,106 +88,44 @@ async function copyText(text) {
 // MARKDOWN RENDERING AND SYNTAX HIGHLIGHTING
 // ============================================
 
-function renderMarkdown(element, markdown) {
 
-    // Safe fallback if libraries fail to load
-    if (
-        !window.marked ||
-        !window.DOMPurify
-    ) {
-        element.textContent = markdown;
+function renderMarkdown(element, text) {
+
+    if (!window.marked || !window.DOMPurify) {
+        console.error("Markdown libraries failed to load.");
+
+        element.textContent =
+            "Markdown renderer unavailable. Please refresh the page.";
+
         return;
     }
 
-    const html = window.marked.parse(markdown, {
+    // Convert Markdown into HTML
+    const html = window.marked.parse(text, {
         breaks: true,
         gfm: true
     });
 
-    // Sanitize HTML before inserting into the page
-    element.innerHTML = window.DOMPurify.sanitize(html, {
-        USE_PROFILES: {
-            html: true
-        }
-    });
+    // Sanitize generated HTML
+    const safeHTML = window.DOMPurify.sanitize(html);
 
-    // Highlight programming code
-    element.querySelectorAll("pre code").forEach(code => {
+    // Display formatted answer
+    element.innerHTML = safeHTML;
 
-        if (window.hljs) {
+    // Apply syntax highlighting
+    if (window.hljs) {
 
-            // Handle common language aliases
-            const aliases = {
-                "py": "python",
-                "js": "javascript",
-                "ts": "typescript",
-                "cpp": "cpp",
-                "c++": "cpp",
-                "c#": "csharp",
-                "sh": "bash"
-            };
+        element.querySelectorAll("pre code").forEach(code => {
 
-            const languageClass = Array.from(code.classList)
-                .find(name => name.startsWith("language-"));
-
-            if (languageClass) {
-                const original = languageClass.replace(
-                    "language-", ""
-                );
-
-                const language = aliases[original] || original;
-
-                if (window.hljs.getLanguage(language)) {
-                    code.classList.remove(languageClass);
-                    code.classList.add("language-" + language);
-                } else {
-                    code.classList.remove(languageClass);
-                }
-            }
-
-            try {
+            if (code.dataset.highlighted !== "yes") {
                 window.hljs.highlightElement(code);
-            } catch (error) {
-                console.warn("Code highlighting error:", error);
             }
-        }
 
-        // Add a wrapper and individual copy button
-        const pre = code.closest("pre");
-
-        if (!pre || pre.parentElement.classList.contains("code-block-wrapper")) {
-            return;
-        }
-
-        const wrapper = document.createElement("div");
-        wrapper.className = "code-block-wrapper";
-
-        pre.parentNode.insertBefore(wrapper, pre);
-        wrapper.appendChild(pre);
-
-        const codeCopyButton = document.createElement("button");
-
-        codeCopyButton.type = "button";
-        codeCopyButton.className = "code-copy-button";
-        codeCopyButton.textContent = "Copy code";
-
-        codeCopyButton.addEventListener("click", async () => {
-            try {
-                await copyText(code.innerText);
-
-                codeCopyButton.textContent = "Copied!";
-
-                setTimeout(() => {
-                    codeCopyButton.textContent = "Copy code";
-                }, 1500);
-
-            } catch (error) {
-                codeCopyButton.textContent = "Copy failed";
-            }
         });
 
-        wrapper.appendChild(codeCopyButton);
-    });
+    } else {
+        console.warn("Highlight.js failed to load.");
+    }
 }
 
 
