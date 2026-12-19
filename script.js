@@ -1,6 +1,6 @@
 
 // ============================================
-// ECOCHAT AI - JSON RESPONSE VERSION
+// ECOCHAT AI - CHATGPT STYLE INPUT EXPERIENCE
 // ============================================
 
 const WORKER_URL =
@@ -17,7 +17,30 @@ let isLoading = false;
 
 
 // ============================================
-// SEND BUTTON
+// AUTO FOCUS INPUT
+// ============================================
+
+function focusInput() {
+    if (!isLoading) {
+        messageInput.focus({ preventScroll: true });
+    }
+}
+
+// Focus immediately when page opens
+window.addEventListener("load", () => {
+    focusInput();
+});
+
+// Also focus when returning to the tab
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+        focusInput();
+    }
+});
+
+
+// ============================================
+// SEND BUTTON STATE
 // ============================================
 
 function updateSendButton() {
@@ -25,14 +48,21 @@ function updateSendButton() {
         isLoading || !messageInput.value.trim();
 }
 
-messageInput.addEventListener("input", () => {
+
+// ============================================
+// AUTO RESIZE INPUT
+// ============================================
+
+function resizeInput() {
     messageInput.style.height = "auto";
 
     messageInput.style.height =
         Math.min(messageInput.scrollHeight, 130) + "px";
 
     updateSendButton();
-});
+}
+
+messageInput.addEventListener("input", resizeInput);
 
 
 // ============================================
@@ -40,6 +70,7 @@ messageInput.addEventListener("input", () => {
 // ============================================
 
 function addMessage(text, type) {
+
     welcomeCard.style.display = "none";
 
     const message = document.createElement("div");
@@ -51,12 +82,14 @@ function addMessage(text, type) {
             : "message-assistant");
 
     const label = document.createElement("div");
+
     label.className = "message-label";
 
     label.textContent =
         type === "user" ? "You" : "✦ EcoChat AI";
 
     const content = document.createElement("div");
+
     content.className = "message-content";
     content.textContent = text;
 
@@ -78,13 +111,15 @@ function addMessage(text, type) {
 
 
 // ============================================
-// SEND MESSAGE TO CLOUDFLARE WORKER
+// SEND MESSAGE TO GEMINI
 // ============================================
 
 async function sendMessage(text) {
+
     if (!text || isLoading) return;
 
     isLoading = true;
+
     messageInput.disabled = true;
     updateSendButton();
 
@@ -104,6 +139,7 @@ async function sendMessage(text) {
     try {
 
         const response = await fetch(WORKER_URL, {
+
             method: "POST",
 
             headers: {
@@ -115,9 +151,9 @@ async function sendMessage(text) {
             }),
 
             signal: controller.signal
+
         });
 
-        // Read normal JSON response
         const rawResponse = await response.text();
 
         let data;
@@ -126,36 +162,32 @@ async function sendMessage(text) {
             data = JSON.parse(rawResponse);
         } catch {
             throw new Error(
-                "Worker returned an invalid response. Check Cloudflare deployment."
+                "Invalid response from chatbot server."
             );
         }
 
         if (!response.ok) {
             throw new Error(
-                data.error || "Gemini API request failed."
+                data.error || "Gemini request failed."
             );
         }
 
         if (!data.reply) {
             throw new Error(
-                data.error || "Gemini returned an empty response."
+                data.error || "No response received."
             );
         }
 
-        // Display Gemini answer
         answer.content.textContent = data.reply;
 
     } catch (error) {
 
         console.error("EcoChat error:", error);
 
-        if (error.name === "AbortError") {
-            answer.content.textContent =
-                "Request timed out. Please try again.";
-        } else {
-            answer.content.textContent =
-                "Sorry! " + error.message;
-        }
+        answer.content.textContent =
+            error.name === "AbortError"
+                ? "Request timed out. Please try again."
+                : "Sorry! " + error.message;
 
         answer.container.classList.add("message-error");
 
@@ -164,12 +196,39 @@ async function sendMessage(text) {
         clearTimeout(timeout);
 
         isLoading = false;
+
         messageInput.disabled = false;
 
         updateSendButton();
-        messageInput.focus();
+
+        // Automatically return focus after the response
+        focusInput();
     }
 }
+
+
+// ============================================
+// ENTER TO SEND
+// SHIFT + ENTER FOR NEW LINE
+// ============================================
+
+messageInput.addEventListener("keydown", event => {
+
+    if (
+        event.key === "Enter" &&
+        !event.shiftKey &&
+        !event.isComposing
+    ) {
+
+        event.preventDefault();
+
+        if (!isLoading && messageInput.value.trim()) {
+            chatForm.requestSubmit();
+        }
+
+    }
+
+});
 
 
 // ============================================
@@ -177,6 +236,7 @@ async function sendMessage(text) {
 // ============================================
 
 chatForm.addEventListener("submit", event => {
+
     event.preventDefault();
 
     if (isLoading) return;
@@ -186,11 +246,81 @@ chatForm.addEventListener("submit", event => {
     if (!text) return;
 
     messageInput.value = "";
+
     messageInput.style.height = "auto";
 
     updateSendButton();
 
     sendMessage(text);
+
+});
+
+
+// ============================================
+// CLICK EMPTY CHAT AREA TO FOCUS
+// ============================================
+
+document.addEventListener("pointerdown", event => {
+
+    const clickedElement = event.target;
+
+    const interactive = clickedElement.closest(
+        "button, input, textarea, a, select, [contenteditable='true']"
+    );
+
+    if (!interactive) {
+        focusInput();
+    }
+
+});
+
+
+// ============================================
+// TYPE ANYWHERE TO START WRITING
+// ============================================
+
+document.addEventListener("keydown", event => {
+
+    const activeElement = document.activeElement;
+
+    const isEditable =
+        activeElement === messageInput ||
+        activeElement?.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(
+            activeElement?.tagName
+        );
+
+    if (isEditable) return;
+
+    // Do not interfere with keyboard shortcuts
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+    // Do not interfere with buttons or links
+    if (
+        activeElement?.closest?.(
+            "button, a, [role='button']"
+        )
+    ) return;
+
+    // Capture normal typed characters
+    if (event.key.length === 1 && !event.isComposing) {
+
+        event.preventDefault();
+
+        focusInput();
+
+        const end = messageInput.value.length;
+
+        messageInput.setRangeText(
+            event.key,
+            end,
+            end,
+            "end"
+        );
+
+        resizeInput();
+    }
+
 });
 
 
@@ -199,6 +329,7 @@ chatForm.addEventListener("submit", event => {
 // ============================================
 
 clearChatBtn.addEventListener("click", () => {
+
     if (isLoading) return;
 
     chatMessages.innerHTML = "";
@@ -206,10 +337,13 @@ clearChatBtn.addEventListener("click", () => {
     welcomeCard.style.display = "block";
 
     messageInput.value = "";
+
     messageInput.style.height = "auto";
 
     updateSendButton();
-    messageInput.focus();
+
+    focusInput();
+
 });
 
 
@@ -220,6 +354,7 @@ clearChatBtn.addEventListener("click", () => {
 document.querySelectorAll(".suggestion").forEach(button => {
 
     button.addEventListener("click", () => {
+
         if (isLoading) return;
 
         messageInput.value = button.dataset.prompt;
@@ -227,15 +362,18 @@ document.querySelectorAll(".suggestion").forEach(button => {
         updateSendButton();
 
         chatForm.requestSubmit();
+
     });
 
 });
 
 
 // ============================================
-// INITIALIZATION
+// INITIALIZE
 // ============================================
 
 updateSendButton();
 
-console.log("EcoChat AI initialized successfully.");
+focusInput();
+
+console.log("EcoChat AI ready - keyboard input enabled.");
