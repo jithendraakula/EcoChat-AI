@@ -1,170 +1,376 @@
 
-const ALLOWED_ORIGIN = "https://jithendraakula.github.io";
+// ============================================
+// ECOCHAT AI - FAST STREAMING CHATBOT
+// ============================================
 
-function sendJSON(data, status = 200) {
-    return new Response(JSON.stringify(data), {
-        status,
-        headers: {
-            "Content-Type": "application/json",
-            "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
-            "Access-Control-Allow-Methods": "POST, OPTIONS, GET",
-            "Access-Control-Allow-Headers": "Content-Type",
-            "Access-Control-Max-Age": "86400",
-            "Cache-Control": "no-store",
-            "Vary": "Origin"
-        }
-    });
+const WORKER_URL =
+    "https://ecochat-api.jithendraakula.workers.dev";
+
+const chatForm = document.getElementById("chatForm");
+const messageInput = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+const chatMessages = document.getElementById("chatMessages");
+const clearChatBtn = document.getElementById("clearChatBtn");
+const welcomeCard = document.getElementById("welcomeCard");
+
+let isLoading = false;
+
+
+// ============================================
+// SEND BUTTON STATE
+// ============================================
+
+function updateSendButton() {
+    sendButton.disabled =
+        isLoading || !messageInput.value.trim();
 }
 
-export default {
-    async fetch(request, env) {
-        const origin = request.headers.get("Origin");
+messageInput.addEventListener("input", () => {
+    messageInput.style.height = "auto";
 
-        // Check Worker status
-        if (request.method === "GET") {
-            return sendJSON({
-                status: "online",
-                service: "EcoChat AI",
-                model: "gemini-3.5-flash-lite"
+    messageInput.style.height =
+        Math.min(messageInput.scrollHeight, 130) + "px";
+
+    updateSendButton();
+});
+
+
+// ============================================
+// DISPLAY MESSAGE
+// ============================================
+
+function addMessage(text, type) {
+    welcomeCard.style.display = "none";
+
+    const message = document.createElement("div");
+
+    message.className =
+        "message " +
+        (type === "user"
+            ? "message-user"
+            : "message-assistant");
+
+    const label = document.createElement("div");
+    label.className = "message-label";
+
+    label.textContent =
+        type === "user" ? "You" : "✦ EcoChat AI";
+
+    const content = document.createElement("div");
+    content.className = "message-content";
+    content.textContent = text;
+
+    message.appendChild(label);
+    message.appendChild(content);
+
+    chatMessages.appendChild(message);
+
+    message.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest"
+    });
+
+    return {
+        container: message,
+        content: content
+    };
+}
+
+
+// ============================================
+// PROCESS GEMINI STREAM EVENTS
+// ============================================
+
+function processStreamLine(line, onText) {
+    line = line.replace(/\r$/, "");
+
+    if (!line.startsWith("data:")) {
+        return;
+    }
+
+    const payload = line.slice(5).trim();
+
+    if (!payload || payload === "[DONE]") {
+        return;
+    }
+
+    let data;
+
+    try {
+        data = JSON.parse(payload);
+    } catch {
+        throw new Error("Invalid data received from Gemini.");
+    }
+
+    if (data.error) {
+        throw new Error(
+            data.error.message || "Gemini generation failed."
+        );
+    }
+
+    const parts =
+        data.candidates?.[0]?.content?.parts || [];
+
+    const text = parts
+        .filter(part =>
+            typeof part.text === "string" &&
+            part.thought !== true
+        )
+        .map(part => part.text)
+        .join("");
+
+    if (text) {
+        onText(text);
+    }
+}
+
+
+// ============================================
+// READ STREAM FROM WORKER
+// ============================================
+
+async function readGeminiStream(response, onText) {
+    if (!response.body) {
+        throw new Error("Response stream is unavailable.");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+
+    let buffer = "";
+    let receivedText = false;
+
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+
+            if (done) {
+                break;
+            }
+
+            buffer += decoder.decode(value, {
+                stream: true
             });
-        }
 
-        // CORS preflight
-        if (request.method === "OPTIONS") {
-            if (origin !== ALLOWED_ORIGIN) {
-                return new Response("Origin not allowed", {
-                    status: 403
+            const lines = buffer.split("\n");
+
+            // Retain an incomplete line for the next chunk
+            buffer = lines.pop() || "";
+
+            for (const line of lines) {
+                let gotText = false;
+
+                processStreamLine(line, text => {
+                    receivedText = true;
+                    gotText = true;
+                    onText(text);
                 });
-            }
 
-            return new Response(null, {
-                status: 204,
-                headers: {
-                    "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
-                    "Access-Control-Allow-Methods": "POST, OPTIONS, GET",
-                    "Access-Control-Allow-Headers": "Content-Type",
-                    "Access-Control-Max-Age": "86400"
-                }
+            }
+        }
+
+        // Process remaining decoded text
+        buffer += decoder.decode();
+
+        if (buffer.trim()) {
+            processStreamLine(buffer, text => {
+                receivedText = true;
+                onText(text);
             });
         }
 
-        if (origin !== ALLOWED_ORIGIN) {
-            return sendJSON({
-                error: "Website origin not allowed."
-            }, 403);
-        }
+    } finally {
+        reader.releaseLock();
+    }
 
-        if (request.method !== "POST") {
-            return sendJSON({
-                error: "Method not allowed."
-            }, 405);
-        }
+    if (!receivedText) {
+        throw new Error(
+            "Gemini finished without returning any text."
+        );
+    }
+}
 
-        if (!env.GEMINI_API_KEY) {
-            return sendJSON({
-                error: "Gemini API key is missing."
-            }, 500);
-        }
 
-        try {
-            const body = await request.json();
-            const message = body.message?.trim();
+// ============================================
+// SEND QUESTION TO GEMINI
+// ============================================
 
-            if (!message || message.length > 4000) {
-                return sendJSON({
-                    error: "Enter a valid message."
-                }, 400);
-            }
+async function sendMessage(text) {
+    if (!text || isLoading) {
+        return;
+    }
 
-            // Set request timeout
-            const controller = new AbortController();
+    isLoading = true;
+    messageInput.disabled = true;
 
-            const timeout = setTimeout(
-                () => controller.abort(),
-                45000
-            );
+    updateSendButton();
 
-            let geminiResponse;
+    addMessage(text, "user");
+
+    const answer = addMessage(
+        "Connecting to Gemini...",
+        "assistant"
+    );
+
+    let hasReceivedText = false;
+
+    const controller = new AbortController();
+
+    // Prevent an indefinitely stuck request
+    const timeout = setTimeout(() => {
+        controller.abort();
+    }, 90000);
+
+    try {
+        const response = await fetch(WORKER_URL, {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                message: text
+            }),
+
+            signal: controller.signal
+        });
+
+        // Read errors returned by the Worker
+        if (!response.ok) {
+            const errorText = await response.text();
+
+            let errorMessage = errorText;
 
             try {
-                geminiResponse = await fetch(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-                    {
-                        method: "POST",
+                const errorData = JSON.parse(errorText);
+                errorMessage =
+                    errorData.error || errorText;
+            } catch {}
 
-                        headers: {
-                            "Content-Type": "application/json",
-                            "x-goog-api-key": env.GEMINI_API_KEY
-                        },
-
-                        body: JSON.stringify({
-                            systemInstruction: {
-                                parts: [{
-                                    text:
-                                        "You are EcoChat AI, a helpful assistant. " +
-                                        "Give accurate, clear and useful answers. " +
-                                        "Keep simple answers concise."
-                                }]
-                            },
-
-                            contents: [{
-                                role: "user",
-                                parts: [{ text: message }]
-                            }],
-
-                            generationConfig: {
-                                maxOutputTokens: 512
-                            }
-                        }),
-
-                        signal: controller.signal
-                    }
-                );
-
-            } finally {
-                clearTimeout(timeout);
-            }
-
-            const data = await geminiResponse.json();
-
-            if (!geminiResponse.ok) {
-                console.error(
-                    "Gemini error:",
-                    geminiResponse.status,
-                    data.error
-                );
-
-                return sendJSON({
-                    error:
-                        data.error?.message ||
-                        "Gemini API request failed."
-                }, 502);
-            }
-
-            const reply = data.candidates?.[0]?.content?.parts
-                ?.filter(part => typeof part.text === "string")
-                .map(part => part.text)
-                .join("\n")
-                .trim();
-
-            if (!reply) {
-                return sendJSON({
-                    error:
-                        "Gemini did not generate text. Check the API response."
-                }, 502);
-            }
-
-            return sendJSON({ reply });
-
-        } catch (error) {
-            console.error("EcoChat Worker error:", error);
-
-            return sendJSON({
-                error:
-                    error.name === "AbortError"
-                        ? "Gemini request timed out. Please try again."
-                        : error.message || "Internal server error."
-            }, 500);
+            throw new Error(errorMessage);
         }
+
+        const contentType =
+            response.headers.get("Content-Type") || "";
+
+        if (!contentType.includes("text/event-stream")) {
+            throw new Error(
+                "Worker did not return a streaming response."
+            );
+        }
+
+        // Receive and display text as it arrives
+        await readGeminiStream(response, chunk => {
+            if (!hasReceivedText) {
+                answer.content.textContent = "";
+                hasReceivedText = true;
+            }
+
+            answer.content.textContent += chunk;
+
+            chatMessages.scrollTop =
+                chatMessages.scrollHeight;
+        });
+
+    } catch (error) {
+        console.error("EcoChat error:", error);
+
+        let message;
+
+        if (error.name === "AbortError") {
+            message = "Request timed out. Please try again.";
+        } else {
+            message = error.message;
+        }
+
+        answer.content.textContent =
+            "Sorry! " + message;
+
+        answer.container.classList.add("message-error");
+
+    } finally {
+        clearTimeout(timeout);
+
+        isLoading = false;
+        messageInput.disabled = false;
+
+        updateSendButton();
+        messageInput.focus();
     }
-};
+}
+
+
+// ============================================
+// FORM SUBMISSION
+// ============================================
+
+chatForm.addEventListener("submit", event => {
+    event.preventDefault();
+
+    if (isLoading) {
+        return;
+    }
+
+    const text = messageInput.value.trim();
+
+    if (!text) {
+        return;
+    }
+
+    messageInput.value = "";
+    messageInput.style.height = "auto";
+
+    updateSendButton();
+
+    sendMessage(text);
+});
+
+
+// ============================================
+// CLEAR CHAT
+// ============================================
+
+clearChatBtn.addEventListener("click", () => {
+    if (isLoading) {
+        return;
+    }
+
+    chatMessages.innerHTML = "";
+
+    welcomeCard.style.display = "block";
+
+    messageInput.value = "";
+    messageInput.style.height = "auto";
+
+    updateSendButton();
+    messageInput.focus();
+});
+
+
+// ============================================
+// SUGGESTED PROMPTS
+// ============================================
+
+document.querySelectorAll(".suggestion").forEach(button => {
+    button.addEventListener("click", () => {
+        if (isLoading) {
+            return;
+        }
+
+        messageInput.value = button.dataset.prompt;
+
+        updateSendButton();
+
+        chatForm.requestSubmit();
+    });
+});
+
+
+// ============================================
+// INITIALIZE
+// ============================================
+
+updateSendButton();
+
+console.log("EcoChat AI streaming chatbot ready.");
