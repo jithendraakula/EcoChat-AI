@@ -283,7 +283,24 @@ textarea {
     font-size: 12px;
     margin-top: 13px;
 }
+/* ChatGPT-style typing experience */
 
+.input-container:focus-within {
+    border-color: #496de5;
+    box-shadow: 0 5px 22px #496de51a;
+}
+
+.input-container textarea {
+    caret-color: #496de5;
+}
+
+.send-button {
+    transition: background 0.2s, transform 0.2s;
+}
+
+.send-button:not(:disabled):hover {
+    transform: scale(1.05);
+}
 /* Footer */
 .footer {
     min-height: 55px;
