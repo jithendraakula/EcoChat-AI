@@ -1,6 +1,6 @@
 
 // ============================================
-// ECOCHAT AI - CHATGPT STYLE INPUT EXPERIENCE
+// ECOCHAT AI - COPY, REGENERATE & CODE HIGHLIGHT
 // ============================================
 
 const WORKER_URL =
@@ -17,30 +17,7 @@ let isLoading = false;
 
 
 // ============================================
-// AUTO FOCUS INPUT
-// ============================================
-
-function focusInput() {
-    if (!isLoading) {
-        messageInput.focus({ preventScroll: true });
-    }
-}
-
-// Focus immediately when page opens
-window.addEventListener("load", () => {
-    focusInput();
-});
-
-// Also focus when returning to the tab
-document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) {
-        focusInput();
-    }
-});
-
-
-// ============================================
-// SEND BUTTON STATE
+// INPUT AND BUTTON CONTROLS
 // ============================================
 
 function updateSendButton() {
@@ -48,28 +25,177 @@ function updateSendButton() {
         isLoading || !messageInput.value.trim();
 }
 
+function focusInput() {
+    if (!isLoading && !document.hidden) {
+        messageInput.focus({ preventScroll: true });
+    }
+}
 
-// ============================================
-// AUTO RESIZE INPUT
-// ============================================
-
-function resizeInput() {
+messageInput.addEventListener("input", () => {
     messageInput.style.height = "auto";
 
     messageInput.style.height =
         Math.min(messageInput.scrollHeight, 130) + "px";
 
     updateSendButton();
+});
+
+function setLoading(value) {
+    isLoading = value;
+    messageInput.disabled = value;
+
+    document.querySelectorAll(".regenerate-button")
+        .forEach(button => {
+            button.disabled = value;
+        });
+
+    updateSendButton();
 }
 
-messageInput.addEventListener("input", resizeInput);
+
+// ============================================
+// COPY TO CLIPBOARD
+// ============================================
+
+async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+    }
+
+    // Fallback for browsers without Clipboard API
+    const temporary = document.createElement("textarea");
+
+    temporary.value = text;
+    temporary.style.position = "fixed";
+    temporary.style.opacity = "0";
+
+    document.body.appendChild(temporary);
+
+    temporary.select();
+
+    const copied = document.execCommand("copy");
+
+    temporary.remove();
+
+    if (!copied) {
+        throw new Error("Unable to copy text.");
+    }
+}
 
 
 // ============================================
-// DISPLAY MESSAGE
+// MARKDOWN RENDERING AND SYNTAX HIGHLIGHTING
 // ============================================
 
-function addMessage(text, type) {
+function renderMarkdown(element, markdown) {
+
+    // Safe fallback if libraries fail to load
+    if (
+        !window.marked ||
+        !window.DOMPurify
+    ) {
+        element.textContent = markdown;
+        return;
+    }
+
+    const html = window.marked.parse(markdown, {
+        breaks: true,
+        gfm: true
+    });
+
+    // Sanitize HTML before inserting into the page
+    element.innerHTML = window.DOMPurify.sanitize(html, {
+        USE_PROFILES: {
+            html: true
+        }
+    });
+
+    // Highlight programming code
+    element.querySelectorAll("pre code").forEach(code => {
+
+        if (window.hljs) {
+
+            // Handle common language aliases
+            const aliases = {
+                "py": "python",
+                "js": "javascript",
+                "ts": "typescript",
+                "cpp": "cpp",
+                "c++": "cpp",
+                "c#": "csharp",
+                "sh": "bash"
+            };
+
+            const languageClass = Array.from(code.classList)
+                .find(name => name.startsWith("language-"));
+
+            if (languageClass) {
+                const original = languageClass.replace(
+                    "language-", ""
+                );
+
+                const language = aliases[original] || original;
+
+                if (window.hljs.getLanguage(language)) {
+                    code.classList.remove(languageClass);
+                    code.classList.add("language-" + language);
+                } else {
+                    code.classList.remove(languageClass);
+                }
+            }
+
+            try {
+                window.hljs.highlightElement(code);
+            } catch (error) {
+                console.warn("Code highlighting error:", error);
+            }
+        }
+
+        // Add a wrapper and individual copy button
+        const pre = code.closest("pre");
+
+        if (!pre || pre.parentElement.classList.contains("code-block-wrapper")) {
+            return;
+        }
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "code-block-wrapper";
+
+        pre.parentNode.insertBefore(wrapper, pre);
+        wrapper.appendChild(pre);
+
+        const codeCopyButton = document.createElement("button");
+
+        codeCopyButton.type = "button";
+        codeCopyButton.className = "code-copy-button";
+        codeCopyButton.textContent = "Copy code";
+
+        codeCopyButton.addEventListener("click", async () => {
+            try {
+                await copyText(code.innerText);
+
+                codeCopyButton.textContent = "Copied!";
+
+                setTimeout(() => {
+                    codeCopyButton.textContent = "Copy code";
+                }, 1500);
+
+            } catch (error) {
+                codeCopyButton.textContent = "Copy failed";
+            }
+        });
+
+        wrapper.appendChild(codeCopyButton);
+    });
+}
+
+
+// ============================================
+// CREATE MESSAGE
+// ============================================
+
+function addMessage(text, type, prompt = "") {
 
     welcomeCard.style.display = "none";
 
@@ -91,10 +217,72 @@ function addMessage(text, type) {
     const content = document.createElement("div");
 
     content.className = "message-content";
-    content.textContent = text;
+
+    if (type === "assistant") {
+        renderMarkdown(content, text);
+    } else {
+        content.textContent = text;
+    }
 
     message.appendChild(label);
     message.appendChild(content);
+
+    const result = {
+        container: message,
+        content: content,
+        prompt: prompt
+    };
+
+    // Add response actions only to AI messages
+    if (type === "assistant") {
+
+        const actions = document.createElement("div");
+        actions.className = "message-actions";
+
+        const copyButton = document.createElement("button");
+
+        copyButton.type = "button";
+        copyButton.className = "response-action copy-button";
+        copyButton.textContent = "▢ Copy";
+        copyButton.disabled = !prompt;
+
+        copyButton.addEventListener("click", async () => {
+
+            try {
+                await copyText(content.innerText);
+
+                copyButton.textContent = "✓ Copied";
+
+                setTimeout(() => {
+                    copyButton.textContent = "▢ Copy";
+                }, 1500);
+
+            } catch {
+                copyButton.textContent = "Copy failed";
+            }
+        });
+
+        const regenerateButton = document.createElement("button");
+
+        regenerateButton.type = "button";
+        regenerateButton.className =
+            "response-action regenerate-button";
+
+        regenerateButton.textContent = "↻ Regenerate";
+        regenerateButton.disabled = !prompt;
+
+        regenerateButton.addEventListener("click", () => {
+            regenerateResponse(prompt, result);
+        });
+
+        actions.appendChild(copyButton);
+        actions.appendChild(regenerateButton);
+
+        message.appendChild(actions);
+
+        result.copyButton = copyButton;
+        result.regenerateButton = regenerateButton;
+    }
 
     chatMessages.appendChild(message);
 
@@ -103,50 +291,26 @@ function addMessage(text, type) {
         block: "nearest"
     });
 
-    return {
-        container: message,
-        content: content
-    };
+    return result;
 }
 
 
-function renderMarkdown(element, text) {
-
-    if (window.marked && window.DOMPurify) {
-
-        const html = window.marked.parse(text, {
-            breaks: true,
-            gfm: true
-        });
-
-        element.innerHTML =
-            window.DOMPurify.sanitize(html);
-
-    } else {
-        // Safe fallback if libraries fail to load
-        element.textContent = text;
-    }
-}
-
 // ============================================
-// SEND MESSAGE TO GEMINI
+// REQUEST GEMINI RESPONSE
 // ============================================
 
-async function sendMessage(text) {
+async function generateResponse(prompt, answerMessage) {
 
-    if (!text || isLoading) return;
+    if (isLoading) return;
 
-    isLoading = true;
+    setLoading(true);
 
-    messageInput.disabled = true;
-    updateSendButton();
+    answerMessage.content.textContent = "Thinking...";
 
-    addMessage(text, "user");
+    answerMessage.container.classList.remove("message-error");
 
-    const answer = addMessage(
-        "Thinking...",
-        "assistant"
-    );
+    answerMessage.copyButton.disabled = true;
+    answerMessage.regenerateButton.disabled = true;
 
     const controller = new AbortController();
 
@@ -165,7 +329,7 @@ async function sendMessage(text) {
             },
 
             body: JSON.stringify({
-                message: text
+                message: prompt
             }),
 
             signal: controller.signal
@@ -192,37 +356,99 @@ async function sendMessage(text) {
 
         if (!data.reply) {
             throw new Error(
-                data.error || "No response received."
+                "No answer received from Gemini."
             );
         }
 
-      renderMarkdown(answer.content, data.reply);
+        // Save response only in current page memory
+        answerMessage.rawResponse = data.reply;
+
+        // Render Markdown and highlighted code
+        renderMarkdown(
+            answerMessage.content,
+            data.reply
+        );
+
+        answerMessage.copyButton.disabled = false;
 
     } catch (error) {
 
         console.error("EcoChat error:", error);
 
-        answer.content.textContent =
+        answerMessage.content.textContent =
             error.name === "AbortError"
                 ? "Request timed out. Please try again."
                 : "Sorry! " + error.message;
 
-        answer.container.classList.add("message-error");
+        answerMessage.container.classList.add("message-error");
+
+        // Allow retry using the original question
+        answerMessage.regenerateButton.disabled = false;
 
     } finally {
 
         clearTimeout(timeout);
 
-        isLoading = false;
+        setLoading(false);
 
-        messageInput.disabled = false;
-
-        updateSendButton();
-
-        // Automatically return focus after the response
         focusInput();
     }
 }
+
+
+// ============================================
+// SEND NEW MESSAGE
+// ============================================
+
+async function sendMessage(prompt) {
+
+    if (!prompt || isLoading) return;
+
+    addMessage(prompt, "user");
+
+    const answerMessage = addMessage(
+        "Thinking...",
+        "assistant",
+        prompt
+    );
+
+    await generateResponse(prompt, answerMessage);
+}
+
+
+// ============================================
+// REGENERATE EXISTING RESPONSE
+// ============================================
+
+async function regenerateResponse(prompt, answerMessage) {
+
+    if (!prompt || isLoading) return;
+
+    await generateResponse(prompt, answerMessage);
+}
+
+
+// ============================================
+// FORM SUBMISSION
+// ============================================
+
+chatForm.addEventListener("submit", event => {
+
+    event.preventDefault();
+
+    if (isLoading) return;
+
+    const prompt = messageInput.value.trim();
+
+    if (!prompt) return;
+
+    messageInput.value = "";
+    messageInput.style.height = "auto";
+
+    updateSendButton();
+
+    sendMessage(prompt);
+});
 
 
 // ============================================
@@ -237,108 +463,12 @@ messageInput.addEventListener("keydown", event => {
         !event.shiftKey &&
         !event.isComposing
     ) {
-
         event.preventDefault();
 
         if (!isLoading && messageInput.value.trim()) {
             chatForm.requestSubmit();
         }
-
     }
-
-});
-
-
-// ============================================
-// FORM SUBMISSION
-// ============================================
-
-chatForm.addEventListener("submit", event => {
-
-    event.preventDefault();
-
-    if (isLoading) return;
-
-    const text = messageInput.value.trim();
-
-    if (!text) return;
-
-    messageInput.value = "";
-
-    messageInput.style.height = "auto";
-
-    updateSendButton();
-
-    sendMessage(text);
-
-});
-
-
-// ============================================
-// CLICK EMPTY CHAT AREA TO FOCUS
-// ============================================
-
-document.addEventListener("pointerdown", event => {
-
-    const clickedElement = event.target;
-
-    const interactive = clickedElement.closest(
-        "button, input, textarea, a, select, [contenteditable='true']"
-    );
-
-    if (!interactive) {
-        focusInput();
-    }
-
-});
-
-
-// ============================================
-// TYPE ANYWHERE TO START WRITING
-// ============================================
-
-document.addEventListener("keydown", event => {
-
-    const activeElement = document.activeElement;
-
-    const isEditable =
-        activeElement === messageInput ||
-        activeElement?.isContentEditable ||
-        ["INPUT", "TEXTAREA", "SELECT"].includes(
-            activeElement?.tagName
-        );
-
-    if (isEditable) return;
-
-    // Do not interfere with keyboard shortcuts
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-
-    // Do not interfere with buttons or links
-    if (
-        activeElement?.closest?.(
-            "button, a, [role='button']"
-        )
-    ) return;
-
-    // Capture normal typed characters
-    if (event.key.length === 1 && !event.isComposing) {
-
-        event.preventDefault();
-
-        focusInput();
-
-        const end = messageInput.value.length;
-
-        messageInput.setRangeText(
-            event.key,
-            end,
-            end,
-            "end"
-        );
-
-        resizeInput();
-    }
-
 });
 
 
@@ -355,13 +485,10 @@ clearChatBtn.addEventListener("click", () => {
     welcomeCard.style.display = "block";
 
     messageInput.value = "";
-
     messageInput.style.height = "auto";
 
     updateSendButton();
-
     focusInput();
-
 });
 
 
@@ -380,9 +507,7 @@ document.querySelectorAll(".suggestion").forEach(button => {
         updateSendButton();
 
         chatForm.requestSubmit();
-
     });
-
 });
 
 
@@ -392,6 +517,6 @@ document.querySelectorAll(".suggestion").forEach(button => {
 
 updateSendButton();
 
-focusInput();
+window.addEventListener("load", focusInput);
 
-console.log("EcoChat AI ready - keyboard input enabled.");
+console.log("EcoChat AI: Copy, regenerate and code highlighting enabled.");
