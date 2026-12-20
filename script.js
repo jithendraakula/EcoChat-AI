@@ -1,6 +1,6 @@
 
 // ============================================
-// ECOCHAT AI - COPY, REGENERATE & CODE HIGHLIGHT
+// ECOCHAT AI - COMPLETE STREAMING CHATBOT
 // ============================================
 
 const WORKER_URL =
@@ -17,7 +17,7 @@ let isLoading = false;
 
 
 // ============================================
-// INPUT AND BUTTON CONTROLS
+// INPUT CONTROLS
 // ============================================
 
 function updateSendButton() {
@@ -32,16 +32,21 @@ function focusInput() {
 }
 
 messageInput.addEventListener("input", () => {
+
     messageInput.style.height = "auto";
 
     messageInput.style.height =
         Math.min(messageInput.scrollHeight, 130) + "px";
 
     updateSendButton();
+
 });
 
+
 function setLoading(value) {
+
     isLoading = value;
+
     messageInput.disabled = value;
 
     document.querySelectorAll(".regenerate-button")
@@ -50,6 +55,7 @@ function setLoading(value) {
         });
 
     updateSendButton();
+
 }
 
 
@@ -58,12 +64,12 @@ function setLoading(value) {
 // ============================================
 
 async function copyText(text) {
+
     if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(text);
         return;
     }
 
-    // Fallback for browsers without Clipboard API
     const temporary = document.createElement("textarea");
 
     temporary.value = text;
@@ -81,56 +87,129 @@ async function copyText(text) {
     if (!copied) {
         throw new Error("Unable to copy text.");
     }
+
 }
 
 
 // ============================================
-// MARKDOWN RENDERING AND SYNTAX HIGHLIGHTING
+// MARKDOWN + CODE FORMATTING
 // ============================================
 
-
-function renderMarkdown(element, text) {
+function renderMarkdown(element, markdown) {
 
     if (!window.marked || !window.DOMPurify) {
-        console.error("Markdown libraries failed to load.");
 
-        element.textContent =
-            "Markdown renderer unavailable. Please refresh the page.";
+        element.textContent = markdown;
+
+        console.error("Markdown libraries unavailable.");
 
         return;
+
     }
 
-    // Convert Markdown into HTML
-    const html = window.marked.parse(text, {
+
+    const html = window.marked.parse(markdown, {
         breaks: true,
         gfm: true
     });
 
-    // Sanitize generated HTML
-    const safeHTML = window.DOMPurify.sanitize(html);
 
-    // Display formatted answer
-    element.innerHTML = safeHTML;
+    element.innerHTML =
+        window.DOMPurify.sanitize(html);
 
-    // Apply syntax highlighting
-    if (window.hljs) {
 
-        element.querySelectorAll("pre code").forEach(code => {
+    // Highlight programming code
+    element.querySelectorAll("pre code").forEach(code => {
 
-            if (code.dataset.highlighted !== "yes") {
+        if (window.hljs) {
+
+            const aliases = {
+                "py": "python",
+                "js": "javascript",
+                "ts": "typescript",
+                "cpp": "cpp",
+                "c++": "cpp",
+                "c#": "csharp",
+                "sh": "bash"
+            };
+
+            const languageClass = Array.from(code.classList)
+                .find(name => name.startsWith("language-"));
+
+            if (languageClass) {
+
+                const original =
+                    languageClass.replace("language-", "");
+
+                const language =
+                    aliases[original] || original;
+
+                code.classList.remove(languageClass);
+
+                if (window.hljs.getLanguage(language)) {
+                    code.classList.add("language-" + language);
+                }
+
+            }
+
+            try {
                 window.hljs.highlightElement(code);
+            } catch (error) {
+                console.warn("Highlight error:", error);
+            }
+
+        }
+
+
+        // Create individual code copy button
+        const pre = code.closest("pre");
+
+        if (!pre || !pre.parentNode) return;
+
+        const wrapper = document.createElement("div");
+
+        wrapper.className = "code-block-wrapper";
+
+        pre.parentNode.insertBefore(wrapper, pre);
+
+        wrapper.appendChild(pre);
+
+        const codeCopyButton =
+            document.createElement("button");
+
+        codeCopyButton.type = "button";
+
+        codeCopyButton.className = "code-copy-button";
+
+        codeCopyButton.textContent = "Copy code";
+
+        codeCopyButton.addEventListener("click", async () => {
+
+            try {
+
+                await copyText(code.textContent);
+
+                codeCopyButton.textContent = "Copied!";
+
+                setTimeout(() => {
+                    codeCopyButton.textContent = "Copy code";
+                }, 1500);
+
+            } catch {
+                codeCopyButton.textContent = "Copy failed";
             }
 
         });
 
-    } else {
-        console.warn("Highlight.js failed to load.");
-    }
+        wrapper.appendChild(codeCopyButton);
+
+    });
+
 }
 
 
 // ============================================
-// CREATE MESSAGE
+// DISPLAY MESSAGE
 // ============================================
 
 function addMessage(text, type, prompt = "") {
@@ -145,12 +224,14 @@ function addMessage(text, type, prompt = "") {
             ? "message-user"
             : "message-assistant");
 
+
     const label = document.createElement("div");
 
     label.className = "message-label";
 
     label.textContent =
         type === "user" ? "You" : "✦ EcoChat AI";
+
 
     const content = document.createElement("div");
 
@@ -162,32 +243,46 @@ function addMessage(text, type, prompt = "") {
         content.textContent = text;
     }
 
+
     message.appendChild(label);
     message.appendChild(content);
+
 
     const result = {
         container: message,
         content: content,
-        prompt: prompt
+        prompt: prompt,
+        rawResponse: ""
     };
 
-    // Add response actions only to AI messages
+
+    // Response action buttons
     if (type === "assistant") {
 
         const actions = document.createElement("div");
+
         actions.className = "message-actions";
 
+
+        // Copy complete response
         const copyButton = document.createElement("button");
 
         copyButton.type = "button";
-        copyButton.className = "response-action copy-button";
+
+        copyButton.className =
+            "response-action copy-button";
+
         copyButton.textContent = "▢ Copy";
+
         copyButton.disabled = !prompt;
 
         copyButton.addEventListener("click", async () => {
 
             try {
-                await copyText(content.innerText);
+
+                await copyText(
+                    result.rawResponse || content.innerText
+                );
 
                 copyButton.textContent = "✓ Copied";
 
@@ -198,29 +293,39 @@ function addMessage(text, type, prompt = "") {
             } catch {
                 copyButton.textContent = "Copy failed";
             }
+
         });
 
-        const regenerateButton = document.createElement("button");
+
+        // Regenerate response
+        const regenerateButton =
+            document.createElement("button");
 
         regenerateButton.type = "button";
+
         regenerateButton.className =
             "response-action regenerate-button";
 
         regenerateButton.textContent = "↻ Regenerate";
+
         regenerateButton.disabled = !prompt;
 
         regenerateButton.addEventListener("click", () => {
             regenerateResponse(prompt, result);
         });
 
+
         actions.appendChild(copyButton);
         actions.appendChild(regenerateButton);
 
         message.appendChild(actions);
 
+
         result.copyButton = copyButton;
         result.regenerateButton = regenerateButton;
+
     }
+
 
     chatMessages.appendChild(message);
 
@@ -230,11 +335,188 @@ function addMessage(text, type, prompt = "") {
     });
 
     return result;
+
 }
 
 
 // ============================================
-// REQUEST GEMINI RESPONSE
+// PARSE GEMINI SSE EVENTS
+// ============================================
+
+function processSSEEvent(eventBlock, onText) {
+
+    eventBlock = eventBlock.replace(/^\uFEFF/, "");
+
+    const dataLines = eventBlock
+        .split(/\r?\n/)
+        .filter(line => line.startsWith("data:"))
+        .map(line => line.slice(5).trimStart());
+
+    if (dataLines.length === 0) return;
+
+
+    const dataText = dataLines.join("\n").trim();
+
+    if (!dataText || dataText === "[DONE]") return;
+
+
+    let data;
+
+    try {
+
+        data = JSON.parse(dataText);
+
+    } catch {
+
+        throw new Error("Invalid Gemini streaming event.");
+
+    }
+
+
+    if (data.error) {
+        throw new Error(
+            data.error.message || "Gemini streaming error."
+        );
+    }
+
+
+    if (data.promptFeedback?.blockReason) {
+        throw new Error(
+            "Gemini blocked this prompt: " +
+            data.promptFeedback.blockReason
+        );
+    }
+
+
+    const candidates = data.candidates || [];
+
+    for (const candidate of candidates) {
+
+        const parts = candidate.content?.parts || [];
+
+        for (const part of parts) {
+
+            // Ignore internal thought parts
+            if (
+                typeof part.text === "string" &&
+                part.thought !== true &&
+                part.text.length > 0
+            ) {
+                onText(part.text);
+            }
+
+        }
+
+    }
+
+}
+
+
+// ============================================
+// READ GEMINI STREAM
+// ============================================
+
+async function readGeminiStream(response, onText) {
+
+    if (!response.body) {
+        throw new Error("Gemini stream is empty.");
+    }
+
+
+    const reader = response.body.getReader();
+
+    const decoder = new TextDecoder("utf-8");
+
+    let buffer = "";
+
+    let fullText = "";
+
+    let completed = false;
+
+
+    function handleEvent(eventBlock) {
+
+        processSSEEvent(eventBlock, chunk => {
+
+            fullText += chunk;
+
+            onText(chunk);
+
+        });
+
+    }
+
+
+    try {
+
+        while (true) {
+
+            const { done, value } = await reader.read();
+
+            if (done) break;
+
+
+            buffer += decoder.decode(value, {
+                stream: true
+            });
+
+
+            // SSE events end with a blank line
+            let boundary;
+
+            while (
+                (boundary = /\r?\n\r?\n/.exec(buffer)) !== null
+            ) {
+
+                const eventBlock =
+                    buffer.slice(0, boundary.index);
+
+                buffer = buffer.slice(
+                    boundary.index + boundary[0].length
+                );
+
+                handleEvent(eventBlock);
+
+            }
+
+        }
+
+
+        // Flush remaining decoder data
+        buffer += decoder.decode();
+
+        if (buffer.trim()) {
+            handleEvent(buffer);
+        }
+
+        completed = true;
+
+    } finally {
+
+        if (!completed) {
+            try {
+                await reader.cancel();
+            } catch {}
+        }
+
+        reader.releaseLock();
+
+    }
+
+
+    if (!fullText.trim()) {
+        throw new Error(
+            "Gemini finished without generating visible text."
+        );
+    }
+
+    return fullText;
+
+}
+
+
+// ============================================
+// GENERATE AND DISPLAY STREAMING RESPONSE
 // ============================================
 
 async function generateResponse(prompt, answerMessage) {
@@ -243,18 +525,61 @@ async function generateResponse(prompt, answerMessage) {
 
     setLoading(true);
 
-    answerMessage.content.textContent = "Thinking...";
+
+    answerMessage.content.textContent =
+        "Connecting to Gemini...";
+
+    answerMessage.content.classList.add("is-streaming");
 
     answerMessage.container.classList.remove("message-error");
 
     answerMessage.copyButton.disabled = true;
+
     answerMessage.regenerateButton.disabled = true;
+
+    answerMessage.rawResponse = "";
+
+
+    let fullText = "";
+
+    let renderPending = false;
+
+    let renderFrame = null;
+
+
+    // Render no more than once per animation frame
+    function scheduleRender() {
+
+        if (renderPending) return;
+
+        renderPending = true;
+
+        renderFrame = requestAnimationFrame(() => {
+
+            renderPending = false;
+
+            renderFrame = null;
+
+            renderMarkdown(
+                answerMessage.content,
+                fullText
+            );
+
+            chatMessages.scrollTop =
+                chatMessages.scrollHeight;
+
+        });
+
+    }
+
 
     const controller = new AbortController();
 
+    // Maximum request time
     const timeout = setTimeout(() => {
         controller.abort();
-    }, 60000);
+    }, 120000);
+
 
     try {
 
@@ -274,54 +599,127 @@ async function generateResponse(prompt, answerMessage) {
 
         });
 
-        const rawResponse = await response.text();
 
-        let data;
-
-        try {
-            data = JSON.parse(rawResponse);
-        } catch {
-            throw new Error(
-                "Invalid response from chatbot server."
-            );
-        }
-
+        // Handle API or Worker errors
         if (!response.ok) {
+
+            const errorText = await response.text();
+
+            let errorData;
+
+            try {
+                errorData = JSON.parse(errorText);
+            } catch {
+                errorData = {};
+            }
+
             throw new Error(
-                data.error || "Gemini request failed."
+                errorData.error ||
+                `Server error: ${response.status}`
             );
+
         }
 
-        if (!data.reply) {
+
+        // Confirm the correct response format
+        const contentType =
+            response.headers.get("Content-Type") || "";
+
+
+        if (!contentType.toLowerCase().includes("text/event-stream")) {
+
+            const raw = await response.text();
+
+            let data = {};
+
+            try {
+                data = JSON.parse(raw);
+            } catch {}
+
+
             throw new Error(
-                "No answer received from Gemini."
+                data.error ||
+                "Worker returned JSON instead of SSE. Please deploy the latest worker.js."
             );
+
         }
 
-        // Save response only in current page memory
-        answerMessage.rawResponse = data.reply;
 
-        // Render Markdown and highlighted code
+        // Read streaming chunks
+        await readGeminiStream(response, chunk => {
+
+            fullText += chunk;
+
+            answerMessage.rawResponse = fullText;
+
+            answerMessage.copyButton.disabled = false;
+
+            scheduleRender();
+
+        });
+
+
+        // Ensure final Markdown is rendered
+        if (renderFrame !== null) {
+            cancelAnimationFrame(renderFrame);
+            renderFrame = null;
+            renderPending = false;
+        }
+
+        answerMessage.content.classList.remove("is-streaming");
+
         renderMarkdown(
             answerMessage.content,
-            data.reply
+            fullText
         );
 
         answerMessage.copyButton.disabled = false;
 
+
     } catch (error) {
 
-        console.error("EcoChat error:", error);
+        console.error("EcoChat streaming error:", error);
 
-        answerMessage.content.textContent =
+
+        if (renderFrame !== null) {
+            cancelAnimationFrame(renderFrame);
+        }
+
+
+        answerMessage.content.classList.remove("is-streaming");
+
+
+        const errorText =
             error.name === "AbortError"
                 ? "Request timed out. Please try again."
-                : "Sorry! " + error.message;
+                : error.message;
+
+
+        if (fullText.trim()) {
+
+            // Preserve text received before a stream interruption
+            fullText +=
+                "\n\n> **Connection interrupted:** " + errorText;
+
+            answerMessage.rawResponse = fullText;
+
+            renderMarkdown(
+                answerMessage.content,
+                fullText
+            );
+
+            answerMessage.copyButton.disabled = false;
+
+        } else {
+
+            answerMessage.content.textContent =
+                "Sorry! " + errorText;
+
+        }
+
 
         answerMessage.container.classList.add("message-error");
 
-        // Allow retry using the original question
-        answerMessage.regenerateButton.disabled = false;
 
     } finally {
 
@@ -330,7 +728,9 @@ async function generateResponse(prompt, answerMessage) {
         setLoading(false);
 
         focusInput();
+
     }
+
 }
 
 
@@ -345,17 +745,18 @@ async function sendMessage(prompt) {
     addMessage(prompt, "user");
 
     const answerMessage = addMessage(
-        "Thinking...",
+        "Connecting to Gemini...",
         "assistant",
         prompt
     );
 
     await generateResponse(prompt, answerMessage);
+
 }
 
 
 // ============================================
-// REGENERATE EXISTING RESPONSE
+// REGENERATE RESPONSE
 // ============================================
 
 async function regenerateResponse(prompt, answerMessage) {
@@ -363,6 +764,7 @@ async function regenerateResponse(prompt, answerMessage) {
     if (!prompt || isLoading) return;
 
     await generateResponse(prompt, answerMessage);
+
 }
 
 
@@ -381,11 +783,13 @@ chatForm.addEventListener("submit", event => {
     if (!prompt) return;
 
     messageInput.value = "";
+
     messageInput.style.height = "auto";
 
     updateSendButton();
 
     sendMessage(prompt);
+
 });
 
 
@@ -401,12 +805,15 @@ messageInput.addEventListener("keydown", event => {
         !event.shiftKey &&
         !event.isComposing
     ) {
+
         event.preventDefault();
 
         if (!isLoading && messageInput.value.trim()) {
             chatForm.requestSubmit();
         }
+
     }
+
 });
 
 
@@ -423,10 +830,13 @@ clearChatBtn.addEventListener("click", () => {
     welcomeCard.style.display = "block";
 
     messageInput.value = "";
+
     messageInput.style.height = "auto";
 
     updateSendButton();
+
     focusInput();
+
 });
 
 
@@ -445,7 +855,9 @@ document.querySelectorAll(".suggestion").forEach(button => {
         updateSendButton();
 
         chatForm.requestSubmit();
+
     });
+
 });
 
 
@@ -457,4 +869,6 @@ updateSendButton();
 
 window.addEventListener("load", focusInput);
 
-console.log("EcoChat AI: Copy, regenerate and code highlighting enabled.");
+console.log(
+    "EcoChat AI initialized: Streaming, Markdown, Copy and Regenerate enabled."
+);
