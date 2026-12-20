@@ -283,6 +283,24 @@ textarea {
     font-size: 12px;
     margin-top: 13px;
 }
+
+
+/* Streaming response cursor */
+
+.message-content.is-streaming::after {
+    content: "▋";
+    display: inline-block;
+    margin-left: 3px;
+    color: #496de5;
+    animation: ecochat-blink 0.9s steps(2, start) infinite;
+}
+
+@keyframes ecochat-blink {
+    to {
+        visibility: hidden;
+    }
+}
+
 /* ChatGPT-style typing experience */
 
 .input-container:focus-within {
